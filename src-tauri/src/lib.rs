@@ -63,6 +63,7 @@ pub fn run() {
         .build(),
     )
     .plugin(tauri_plugin_dialog::init())
+    .plugin(tauri_plugin_clipboard_manager::init())
     .manage(download::Manager::new())
     .invoke_handler(tauri::generate_handler![
       deps::ensure_deps,

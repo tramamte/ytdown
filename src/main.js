@@ -1,8 +1,10 @@
 const { invoke } = window.__TAURI__.core;
 const { listen } = window.__TAURI__.event;
 const dialogApi = window.__TAURI__.dialog;
+const clipboardApi = window.__TAURI__.clipboardManager;
 const $ = (s) => document.querySelector(s);
 const items = new Map(); // id -> <li>
+const urls = new Map();  // id -> submitted URL (copied on row double-click)
 
 // ---- helpers ----
 function showErr(el, msg) {
@@ -38,6 +40,15 @@ function askPlaylist(only) {
 // ---- banner / notice ----
 // URL input gets focus on launch (once enabled), shortcut and window activation — unless a dialog is open
 const focusUrl = () => { if (!document.querySelector("dialog[open]")) $("#url").focus(); };
+
+// on window focus / global shortcut: a YouTube URL on the clipboard fills the empty URL field (no auto-submit)
+async function pasteFromClipboard() {
+  const i = $("#url");
+  if (i.disabled || i.value || document.querySelector("dialog[open]")) return;
+  const t = ((await clipboardApi.readText().catch(() => "")) || "").trim();
+  if (!t || t.length > 2048 || (await invoke("classify_url", { url: t })) === "Invalid") return;
+  if (!i.value) i.value = t;  // the field may have been typed into while reading
+}
 
 function setBanner({ state, message }) {
   const b = $("#banner");
@@ -86,6 +97,15 @@ function render(u) {
     li.innerHTML = '<span class="title"></span><button class="cancel" aria-label="Cancel download" title="Cancel">&times;</button>' +
       '<span class="meta"></span><progress max="100"></progress><span class="msg"></span>';
     li.querySelector(".cancel").onclick = () => invoke("cancel_download", { id: u.id });
+    // double-click a row (not the cancel button): copy its source URL; mousedown guard stops word selection
+    li.title = "Double-click to copy URL";
+    li.onmousedown = (e) => e.detail > 1 && e.preventDefault();
+    li.ondblclick = async (e) => {
+      if (e.target.closest("button")) return;
+      await navigator.clipboard.writeText(urls.get(u.id) || "").catch(() => {});
+      li.classList.add("copied");
+      setTimeout(() => li.classList.remove("copied"), 600);
+    };
     items.set(u.id, li);
     $("#list").prepend(li);
   }
@@ -132,7 +152,7 @@ function renderItem(c) {
 }
 $("#clear").onclick = () => {
   for (const [id, li] of items) {
-    if (!["queued", "running"].includes(li.dataset.state)) { li.remove(); items.delete(id); }
+    if (!["queued", "running"].includes(li.dataset.state)) { li.remove(); items.delete(id); urls.delete(id); }
   }
 };
 
@@ -150,7 +170,8 @@ async function submit(input, audioOnce = false) {
       playlist = c === "all";
     }
     input.value = "";
-    await invoke("start_download", { url, kind: audioOnce || $("#audio-only").checked ? "audio" : "video", playlist });
+    const id = await invoke("start_download", { url, kind: audioOnce || $("#audio-only").checked ? "audio" : "video", playlist });
+    urls.set(id, url);
   } catch (e) {
     flash(input, e);
   }
@@ -286,8 +307,9 @@ document.addEventListener("contextmenu", (e) => {
 // ---- startup (listeners first, then settings, shortcut, deps) ----
 (async () => {
   await listen("deps://status", ({ payload }) => setBanner(payload));
-  await listen("focus-input", focusUrl);
-  window.addEventListener("focus", focusUrl);
+  const onActivate = () => { focusUrl(); pasteFromClipboard().catch(() => {}); };
+  await listen("focus-input", onActivate);
+  window.addEventListener("focus", onActivate);
   await listen("download://update", ({ payload }) => render(payload));
   await listen("download://item", ({ payload }) => renderItem(payload));
   fill(await invoke("get_settings"));

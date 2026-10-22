@@ -103,6 +103,11 @@ button { cursor: pointer; white-space: nowrap; }
 #list .cancel:hover { background: var(--err-bg); color: var(--err); }
 #list .title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
 #list .meta { color: var(--muted); font-size: 12px; }
+/* copy feedback: ring in the row's own state color */
+#list > li.copied { outline: 2px solid var(--muted); outline-offset: -2px; }
+#list > li.copied[data-state="running"], #list > li.copied[data-state="queued"] { outline-color: var(--accent); }
+#list > li.copied[data-state="done"] { outline-color: var(--ok); }
+#list > li.copied[data-state="error"] { outline-color: var(--err); }
 #list li { animation: rise .2s ease-out; }
 @keyframes rise { from { opacity: 0; transform: translateY(4px); } }
 /* empty list: tell the user what to do */
