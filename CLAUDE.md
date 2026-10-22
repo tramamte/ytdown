@@ -1,7 +1,6 @@
 # ytdown — notes for Claude
 
 - Spec: `docs/00_PRD.md`; decisions and known limitations: `docs/02_decisions.md`; dependency facts: `docs/01_spikes.md`.
-- Session records (task briefs + implementer reports): `docs/superpowers/sessions/`.
 
 ## Working rules learned with the PO
 
