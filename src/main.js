@@ -38,10 +38,10 @@ function askPlaylist(only) {
 }
 
 // ---- banner / notice ----
-// URL input gets focus on launch (once enabled), shortcut and window activation — unless a dialog is open
+// URL input gets focus on launch (once enabled) and window activation — unless a dialog is open
 const focusUrl = () => { if (!document.querySelector("dialog[open]")) $("#url").focus(); };
 
-// on window focus / global shortcut: a YouTube URL on the clipboard fills the empty URL field (no auto-submit)
+// on window focus: a YouTube URL on the clipboard fills the empty URL field (no auto-submit)
 async function pasteFromClipboard() {
   const i = $("#url");
   if (i.disabled || i.value || document.querySelector("dialog[open]")) return;
@@ -195,55 +195,9 @@ const fill = (s) => {
   $("#s-vabitrate").value = s.video_audio_bitrate;
   $("#s-varecode").value = s.video_audio_recode;
   syncAq();
-  setShortcutField(s.shortcut);
 };
 const MAC = navigator.userAgent.includes("Mac");
-$("#mac-note").hidden = !MAC;
 
-// ---- shortcut recorder: click the field, then press the keys ----
-// Stored value is a Tauri accelerator (e.g. "Control+Alt+Y"); the field shows ⌃⌥Y / Ctrl+Alt+Y.
-const SYMBOL = MAC ? { CommandOrControl: "⌘", Control: "⌃", Alt: "⌥", Shift: "⇧" }
-                   : { CommandOrControl: "Ctrl", Control: "Ctrl", Alt: "Alt", Shift: "Shift" };
-const prettyAccel = (a) => a.split("+").map((k) => SYMBOL[k] || k).join(MAC ? "" : "+");
-function setShortcutField(accel) {
-  const f = $("#s-shortcut");
-  f.dataset.accel = accel;
-  f.value = prettyAccel(accel);
-}
-// e.code names the global-hotkey parser (parse_key, v0.8) accepts; shorten KeyY → Y, Digit1 → 1
-const KEY_OK = /^(Key[A-Z]|Digit\d|F([1-9]|1\d|2[0-4])|Numpad(\d|Add|Decimal|Divide|Enter|Equal|Multiply|Subtract)|Arrow(Up|Down|Left|Right)|Backquote|Backslash|Bracket(Left|Right)|Comma|Equal|Minus|Period|Quote|Semicolon|Slash|Pause|Backspace|CapsLock|Enter|Space|Tab|Delete|End|Home|Insert|PageUp|PageDown|PrintScreen|ScrollLock|NumLock|Escape|AudioVolume(Up|Down|Mute)|Media(Play|Pause|PlayPause|Stop|TrackNext|TrackPrevious))$/;
-const keyName = (code) => code.replace(/^Key([A-Z])$/, "$1").replace(/^Digit(\d)$/, "$1");
-const sc = $("#s-shortcut");
-// the live global shortcut is released while recording so its own combo can be captured,
-// then the saved one is restored (a newly recorded combo takes effect on Save)
-sc.addEventListener("focus", () => { sc.value = "Press keys…"; invoke("suspend_shortcut").catch(() => {}); });
-sc.addEventListener("blur", () => {
-  setShortcutField(sc.dataset.accel || "");
-  invoke("set_shortcut", { accel: current.shortcut }).catch(() => {});
-});
-sc.addEventListener("keydown", (e) => {
-  if (e.key === "Tab") return;                       // keep keyboard navigation
-  e.preventDefault();
-  if (e.key === "Escape") { sc.blur(); return; }     // cancel recording, keep previous
-  if (["Shift", "Control", "Alt", "Meta"].includes(e.key)) return;  // wait for the main key
-  if (!KEY_OK.test(e.code)) { sc.value = "Key not supported"; return; }
-  const mods = [];
-  // platform order: macOS ⌃⌥⇧⌘, others Ctrl+Alt+Shift
-  if (!MAC && e.ctrlKey) mods.push("CommandOrControl");
-  if (MAC && e.ctrlKey) mods.push("Control");
-  if (e.altKey) mods.push("Alt");
-  if (e.shiftKey) mods.push("Shift");
-  if (MAC && e.metaKey) mods.push("CommandOrControl");
-  if (!mods.some((m) => m !== "Shift")) { sc.value = MAC ? "Include ⌘, ⌃ or ⌥" : "Include Ctrl or Alt"; return; }
-  // a global hotkey steals the combo from every app: refuse ⌘/Ctrl + one key (⌘Q, ⌘C, Ctrl+V …)
-  // and ⌘/Ctrl+Space (Spotlight / input source switching)
-  const solo = mods.length === 1 && (mods[0] === "CommandOrControl" || mods[0] === "Control");
-  if (solo || (e.code === "Space" && mods.every((m) => m !== "Alt" && m !== "Shift"))) {
-    sc.value = "Reserved — add another modifier"; return;
-  }
-  setShortcutField([...mods, keyName(e.code)].join("+"));
-  sc.blur();
-});
 $("#open-settings").onclick = () => { showErr($("#s-err"), ""); fill(current); $("#settings-dialog").showModal(); };
 $("#s-cancel").onclick = () => $("#settings-dialog").close();
 $("#s-deps").onclick = () => invoke("update_deps").catch(() => {});
@@ -262,10 +216,7 @@ $("#settings-form").addEventListener("submit", async (e) => {
     video_audio_recode: $("#s-varecode").value };
   try {
     await invoke("save_settings", { s });
-    const accel = $("#s-shortcut").dataset.accel || "";
-    if (accel && accel !== current.shortcut) await invoke("set_shortcut", { accel });
-    current = { ...s, shortcut: accel || current.shortcut };
-    $("#shortcut-note").hidden = true;
+    current = s;
     $("#settings-dialog").close();
   } catch (x) {
     showErr(err, x);
@@ -281,7 +232,6 @@ const settingsKey = (e, mac, openId) => {
   return mod && e.code === "KeyS" && openId === "settings-dialog" ? "save" : null;
 };
 document.addEventListener("keydown", (e) => {
-  if (e.defaultPrevented) return;  // the shortcut recorder consumed it
   const a = settingsKey(e, MAC, document.querySelector("dialog[open]")?.id);
   if (!a) return;
   e.preventDefault();
@@ -304,20 +254,13 @@ document.addEventListener("contextmenu", (e) => {
   if (!e.target.matches("input.url")) e.preventDefault();
 });
 
-// ---- startup (listeners first, then settings, shortcut, deps) ----
+// ---- startup (listeners first, then settings, deps) ----
 (async () => {
   await listen("deps://status", ({ payload }) => setBanner(payload));
   const onActivate = () => { focusUrl(); pasteFromClipboard().catch(() => {}); };
-  await listen("focus-input", onActivate);
   window.addEventListener("focus", onActivate);
   await listen("download://update", ({ payload }) => render(payload));
   await listen("download://item", ({ payload }) => renderItem(payload));
   fill(await invoke("get_settings"));
-  try {
-    await invoke("set_shortcut", { accel: current.shortcut });
-  } catch (e) {
-    showErr($("#shortcut-note"), `Global shortcut unavailable: ${e}`);
-    notice(`Global shortcut unavailable: ${e}`);
-  }
   invoke("ensure_deps").catch(() => {});
 })();

@@ -8,7 +8,6 @@ pub struct Settings {
     pub quality: Option<u32>, // None = best
     pub container: String,    // mp4 | mkv | webm | original
     pub audio_format: String, // mp3 | m4a | opus | ... | original
-    pub shortcut: String,
     #[serde(default = "default_codec")]
     pub video_codec: String,  // auto | h264 | vp9 | av1
     #[serde(default = "default_audio_quality")]
@@ -29,7 +28,7 @@ fn default_recode() -> String { "off".into() }
 impl Settings {
     pub fn new(download_dir: PathBuf) -> Self {
         Self { download_dir, quality: None, container: "original".into(),
-               audio_format: "original".into(), shortcut: "Control+Alt+Y".into(),
+               audio_format: "original".into(),
                video_codec: default_codec(), audio_quality: default_audio_quality(),
                video_audio_codec: default_codec(), video_audio_bitrate: default_audio_quality(),
                video_audio_recode: default_recode() }
@@ -83,9 +82,6 @@ pub fn validate(s: &Settings) -> Result<(), String> {
     if !s.download_dir.is_absolute() || !s.download_dir.is_dir() {
         return Err("download_dir: must be an absolute path to an existing directory".into());
     }
-    if s.shortcut.is_empty() {
-        return Err("shortcut: must not be empty".into());
-    }
     Ok(())
 }
 
@@ -109,7 +105,6 @@ mod tests {
         err(Settings { quality: Some(999), ..ok() }, "quality");
         err(Settings { download_dir: "relative".into(), ..ok() }, "download_dir");
         err(Settings { download_dir: std::env::temp_dir().join("ytdown-nope-xyz"), ..ok() }, "download_dir");
-        err(Settings { shortcut: "".into(), ..ok() }, "shortcut");
     }
 
     #[test]
