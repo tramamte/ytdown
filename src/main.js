@@ -40,13 +40,16 @@ function askPlaylist(only) {
 // ---- banner / notice ----
 // URL input gets focus on launch (once enabled) and window activation — unless a dialog is open
 const focusUrl = () => { if (!document.querySelector("dialog[open]")) $("#url").focus(); };
+const activate = () => { focusUrl(); pasteFromClipboard().catch(() => {}); };
 
-// on window focus: a YouTube URL on the clipboard fills the empty URL field (no auto-submit)
+// on window focus (and when the input first becomes usable): a YouTube URL on the clipboard fills the
+// empty URL field (no auto-submit), unless it is the URL last submitted from this app
+let lastUrl = "";
 async function pasteFromClipboard() {
   const i = $("#url");
   if (i.disabled || i.value || document.querySelector("dialog[open]")) return;
   const t = ((await clipboardApi.readText().catch(() => "")) || "").trim();
-  if (!t || t.length > 2048 || (await invoke("classify_url", { url: t })) === "Invalid") return;
+  if (!t || t === lastUrl || t.length > 2048 || (await invoke("classify_url", { url: t })) === "Invalid") return;
   if (!i.value) i.value = t;  // the field may have been typed into while reading
 }
 
@@ -61,7 +64,7 @@ function setBanner({ state, message }) {
   $("#banner-close").hidden = !usable;
   const wasDisabled = $("#url").disabled;
   document.querySelectorAll(".url").forEach((i) => (i.disabled = !usable));
-  if (usable && wasDisabled) focusUrl();
+  if (usable && wasDisabled) activate();
 }
 $("#banner-retry").onclick = () => invoke("ensure_deps").catch(() => {});
 $("#banner-close").onclick = () => ($("#banner").hidden = true);
@@ -170,6 +173,7 @@ async function submit(input, audioOnce = false) {
       playlist = c === "all";
     }
     input.value = "";
+    lastUrl = url;
     const id = await invoke("start_download", { url, kind: audioOnce || $("#audio-only").checked ? "audio" : "video", playlist });
     urls.set(id, url);
   } catch (e) {
@@ -257,8 +261,7 @@ document.addEventListener("contextmenu", (e) => {
 // ---- startup (listeners first, then settings, deps) ----
 (async () => {
   await listen("deps://status", ({ payload }) => setBanner(payload));
-  const onActivate = () => { focusUrl(); pasteFromClipboard().catch(() => {}); };
-  window.addEventListener("focus", onActivate);
+  window.addEventListener("focus", activate);
   await listen("download://update", ({ payload }) => render(payload));
   await listen("download://item", ({ payload }) => renderItem(payload));
   fill(await invoke("get_settings"));
